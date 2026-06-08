@@ -1,0 +1,49 @@
+<?php
+include 'db_connect.php';
+
+// First, fetch everything from the cart to calculate the grand total amount
+$grand_total = 0;
+$cart_items = [];
+
+$sql = "SELECT c.product_id, c.quantity, p.price 
+        FROM cart c 
+        INNER JOIN products p ON c.product_id = p.id";
+$result = $conn->query($sql);
+
+if ($result && $result->num_rows > 0) {
+    while ($row = $result->fetch_assoc()) {
+        $grand_total += $row['price'] * $row['quantity'];
+        $cart_items[] = $row;
+    }
+
+    // 1. Insert a fresh record master row into the main orders table
+    $order_sql = "INSERT INTO orders (total_amount) VALUES ($grand_total)";
+    if ($conn->query($order_sql) === TRUE) {
+        $order_id = $conn->insert_id; // Retrieve the newly created order ID
+
+        // 2. Loop through each individual product and copy it into the order breakdown log
+        foreach ($cart_items as $item) {
+            $p_id = $item['product_id'];
+            $qty = $item['quantity'];
+            $price = $item['price'];
+
+            $item_sql = "INSERT INTO order_items (order_id, product_id, quantity, price) 
+                         VALUES ($order_id, $p_id, $qty, $price)";
+            $conn->query($item_sql);
+        }
+
+        // 3. Wipe the temporary cart table clean now that the transaction is saved
+        $conn->query("DELETE FROM cart");
+
+        // Send confirmation output message layout wrapper
+        echo "<script>
+                alert('Order placed successfully! Total: KES " . number_format($grand_total, 2) . "');
+                window.location.href = 'index.php';
+              </script>";
+        exit();
+    }
+} else {
+    header("Location: cart.php");
+    exit();
+}
+?>
